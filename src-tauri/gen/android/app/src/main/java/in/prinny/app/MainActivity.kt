@@ -177,6 +177,13 @@ class MainActivity : TauriActivity() {
         /** What WebChromeClient.onProgressChanged reports for a finished page. */
         private const val PAGE_LOADED = 100
 
+        private val SAFE_AREA =
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+
+        /** The page pads its body by the safe area (cinny/src/index.css). */
+        private const val PAGE_SAFE_AREA_TOP =
+            "document.body && getComputedStyle(document.body).paddingTop"
+
         /** Matrix ids are capped well below this; 255 is the spec's own limit. */
         private const val MAX_MATRIX_ID_LEN = 255
     }
@@ -775,6 +782,10 @@ class MainActivity : TauriActivity() {
          * area only when that changes, so a reloaded page got none and drew
          * its header under the clock. Taking the insets away and giving them
          * back is a change.
+         *
+         * Only for a page that has none. This is also called for navigation
+         * inside the page and for frames in it, and there the whole page would
+         * jump up under the clock and back down.
          */
         override fun onProgressChanged(view: WebView?, newProgress: Int) {
             if (delegate != null) {
@@ -783,8 +794,14 @@ class MainActivity : TauriActivity() {
                 super.onProgressChanged(view, newProgress)
             }
             if (view == null || newProgress != PAGE_LOADED) return
-            ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.CONSUMED)
-            ViewCompat.requestApplyInsets(view)
+            val top = ViewCompat.getRootWindowInsets(view)
+                ?.getInsets(SAFE_AREA)?.top ?: 0
+            if (top == 0) return
+            view.evaluateJavascript(PAGE_SAFE_AREA_TOP) { padding ->
+                if (padding != "\"0px\"" || !view.isAttachedToWindow) return@evaluateJavascript
+                ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.CONSUMED)
+                ViewCompat.requestApplyInsets(view)
+            }
         }
 
         override fun onPermissionRequest(request: PermissionRequest) {
